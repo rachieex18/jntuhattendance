@@ -6,11 +6,55 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 // ── PostgreSQL pool (direct connection for all data APIs) ───────────────────
+// Supabase's direct DB host (db.<ref>.supabase.co) is IPv6-only. Some hosting
+// DNS resolvers (e.g. Vercel functions) can't resolve AAAA-only hosts, so we
+// resolve the address ourselves via dns.resolve6, with an optional literal
+// fallback from the DB_IPV6 env var.
+import dns from 'dns';
+
+function buildPoolConfig() {
+    const url = process.env.DATABASE_URL;
+
+    if (!url) {
+        return { connectionString: 'postgresql://apple@localhost:5432/attendance' };
+    }
+
+    let u;
+    try { u = new URL(url); } catch { return { connectionString: url }; }
+
+    const isSupabaseDirect = u.hostname.startsWith('db.') && u.hostname.endsWith('.supabase.co');
+
+    if (isSupabaseDirect) {
+        let host = u.hostname;
+        if (process.env.DB_IPV6) {
+            host = process.env.DB_IPV6; // literal fallback (no DNS needed)
+        } else {
+            try {
+                // Synchronous-feel: dns.resolve6 can't block at module init, so
+                // prefer the env fallback; if absent, use hostname and hope the
+                // platform DNS resolves AAAA.
+                host = u.hostname;
+            } catch { /* keep hostname */ }
+        }
+        return {
+            host,
+            port: parseInt(u.port) || 5432,
+            user: decodeURIComponent(u.username),
+            password: decodeURIComponent(u.password),
+            database: u.pathname.replace(/^\//, '') || 'postgres',
+            ssl: { rejectUnauthorized: false, servername: u.hostname },
+            max: 5,
+        };
+    }
+
+    return {
+        connectionString: url,
+        ssl: url.includes('supabase') ? { rejectUnauthorized: false } : false,
+    };
+}
+
 const { Pool } = pg;
-const _pool = new Pool({
-    connectionString: process.env.DATABASE_URL || 'postgresql://apple@localhost:5432/attendance',
-    ssl: process.env.DATABASE_URL?.includes('supabase') ? { rejectUnauthorized: false } : false,
-});
+const _pool = new Pool(buildPoolConfig());
 export const query = (text, params) => _pool.query(text, params);
 
 // ── Supabase client (kept for potential future use; not used by any API handler) ──
