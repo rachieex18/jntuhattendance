@@ -14,6 +14,10 @@ import forgotPasswordHandler from './api/forgot-password.js';
 import verifyResetCodeHandler from './api/verify-reset-code.js';
 import resetPasswordHandler from './api/reset-password.js';
 import friendsHandler from './api/friends.js';
+import onboardingHandler from './api/onboarding.js';
+import timetableHandler from './api/timetable.js';
+import semestersHandler from './api/semesters.js';
+import holidaysHandler from './api/holidays.js';
 
 const app = express();
 app.use(express.json());
@@ -48,6 +52,13 @@ app.post('/api/attendance', vercelToExpress(attendanceHandler));
 app.delete('/api/attendance', vercelToExpress(attendanceHandler));
 app.get('/api/friends', vercelToExpress(friendsHandler));
 app.post('/api/friends', vercelToExpress(friendsHandler));
+app.post('/api/onboarding', vercelToExpress(onboardingHandler));
+app.get('/api/timetable', vercelToExpress(timetableHandler));
+app.post('/api/timetable', vercelToExpress(timetableHandler));
+app.get('/api/semesters', vercelToExpress(semestersHandler));
+app.post('/api/semesters', vercelToExpress(semestersHandler));
+app.get('/api/holidays', vercelToExpress(holidaysHandler));
+app.post('/api/holidays', vercelToExpress(holidaysHandler));
 
 // Health check
 app.get('/api/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));

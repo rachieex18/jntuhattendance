@@ -30,3 +30,8 @@ Thumbs.db
 .vercel
 .vscode/
 .idea/
+
+# Debug/dev scripts
+debug_db.js
+database-dashboard.cjs
+view-database.sh

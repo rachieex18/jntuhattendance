@@ -1,20 +1,25 @@
-import { supabase, cors } from './_lib.js';
+import { query, cors } from './_lib.js';
 import bcrypt from 'bcryptjs';
 
 export default cors(async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-    const { email, password } = req.body;
+    const { email, rollNumber, password } = req.body;
+    const identifier = email || rollNumber;
+
+    if (!identifier || !password) {
+        return res.status(400).json({ error: 'Roll number/Email and password are required' });
+    }
 
     try {
-        const { data: user, error } = await supabase
-            .from('users')
-            .select('*')
-            .eq('email', email)
-            .eq('verified', true)
-            .single();
+        const { rows } = await query(
+            `SELECT * FROM users
+             WHERE (email = $1 OR roll_number = $1) AND verified = TRUE`,
+            [identifier]
+        );
+        const user = rows[0];
 
-        if (error || !user) {
+        if (!user) {
             return res.status(400).json({ error: 'Invalid credentials or unverified account' });
         }
 
@@ -31,10 +36,15 @@ export default cors(async function handler(req, res) {
                 fullName: user.full_name,
                 rollNumber: user.roll_number,
                 semester: user.semester,
-                branch: user.branch
+                branch: user.branch,
+                section: user.section,
+                onboardingCompleted: user.onboarding_completed,
+                isAdmin: user.is_admin,
+                allowFriendsView: user.allow_friends_view
             }
         });
     } catch (error) {
+        console.error('Login error:', error);
         res.status(500).json({ error: 'Login failed' });
     }
 });

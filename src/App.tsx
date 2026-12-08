@@ -4,6 +4,7 @@ import { LoginForm } from './components/auth/LoginForm'
 import { SignupForm } from './components/auth/SignupForm'
 import { ForgotPasswordForm } from './components/auth/ForgotPasswordForm'
 import { Dashboard } from './components/dashboard/Dashboard'
+import { Onboarding } from './components/dashboard/Onboarding'
 import { Toaster } from 'sonner';
 
 function AppContent() {
@@ -60,6 +61,8 @@ function AppContent() {
                             </p>
                         )}
                     </div>
+                ) : !user.onboardingCompleted ? (
+                    <Onboarding />
                 ) : (
                     <Dashboard />
                 )}

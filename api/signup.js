@@ -1,4 +1,4 @@
-import { supabase, generateOTP, sendOTPEmail, cors } from './_lib.js';
+import { query, generateOTP, sendOTPEmail, cors } from './_lib.js';
 import bcrypt from 'bcryptjs';
 
 export default cors(async function handler(req, res) {
@@ -14,13 +14,12 @@ export default cors(async function handler(req, res) {
         }
 
         // Check if user already exists
-        const { data: existingUser } = await supabase
-            .from('users')
-            .select('*')
-            .or(`email.eq.${email},roll_number.eq.${rollNumber}`)
-            .single();
+        const { rows: existingUsers } = await query(
+            'SELECT * FROM users WHERE email = $1 OR roll_number = $2',
+            [email, rollNumber]
+        );
 
-        if (existingUser) {
+        if (existingUsers.length > 0) {
             return res.status(400).json({ error: 'User with this email or roll number already exists' });
         }
 
@@ -31,36 +30,24 @@ export default cors(async function handler(req, res) {
         const otp = generateOTP();
 
         // Store user data temporarily in pending_users table
-        const { error: pendingError } = await supabase
-            .from('pending_users')
-            .upsert({
-                email,
-                password: hashedPassword,
-                full_name: fullName,
-                roll_number: rollNumber,
-                semester: parseInt(semester) || null,
-                branch,
-                created_at: new Date().toISOString(),
-            });
-
-        if (pendingError) {
-            console.error('Supabase Pending User Error:', pendingError);
-            return res.status(500).json({ error: 'Failed to save signup data', details: pendingError.message });
-        }
+        await query(
+            `INSERT INTO pending_users (email, password, full_name, roll_number, semester, branch, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW())
+             ON CONFLICT (email) 
+             DO UPDATE SET password = EXCLUDED.password, full_name = EXCLUDED.full_name, 
+                           roll_number = EXCLUDED.roll_number, semester = EXCLUDED.semester, branch = EXCLUDED.branch`,
+            [email, hashedPassword, fullName, rollNumber, parseInt(semester) || null, branch]
+        );
 
         // Store OTP in verification_codes table
-        const { error: otpError } = await supabase
-            .from('verification_codes')
-            .upsert({
-                email,
-                code: otp,
-                expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-            });
-
-        if (otpError) {
-            console.error('Supabase OTP Error:', otpError);
-            return res.status(500).json({ error: 'Failed to save verification code', details: otpError.message });
-        }
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+        await query(
+            `INSERT INTO verification_codes (email, code, expires_at, created_at)
+             VALUES ($1, $2, $3, NOW())
+             ON CONFLICT (email)
+             DO UPDATE SET code = EXCLUDED.code, expires_at = EXCLUDED.expires_at`,
+            [email, otp, expiresAt]
+        );
 
         // Send OTP email
         await sendOTPEmail(email, otp);
@@ -72,6 +59,6 @@ export default cors(async function handler(req, res) {
 
     } catch (error) {
         console.error('Signup error:', error);
-        res.status(500).json({ error: 'Signup failed' });
+        res.status(500).json({ error: 'Signup failed', details: error.message });
     }
 });

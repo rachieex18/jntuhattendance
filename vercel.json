@@ -1,5 +1,17 @@
 {
     "version": 2,
+    "builds": [
+        {
+            "src": "api/*.js",
+            "use": "@vercel/node",
+            "config": { "includeFiles": ["api/**"] }
+        },
+        {
+            "src": "package.json",
+            "use": "@vercel/static-build",
+            "config": { "distDir": "dist" }
+        }
+    ],
     "rewrites": [
         {
             "source": "/api/(.*)",

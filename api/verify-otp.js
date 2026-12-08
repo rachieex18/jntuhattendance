@@ -1,4 +1,4 @@
-import { supabase, cors } from './_lib.js';
+import { query, cors } from './_lib.js';
 
 export default cors(async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -8,18 +8,18 @@ export default cors(async function handler(req, res) {
     try {
         const { email, otp } = req.body;
 
-        const { data: storedCode, error: codeError } = await supabase
-            .from('verification_codes')
-            .select('*')
-            .eq('email', email)
-            .single();
+        const { rows: codeRows } = await query(
+            'SELECT * FROM verification_codes WHERE email = $1',
+            [email]
+        );
+        const storedCode = codeRows[0];
 
-        if (codeError || !storedCode) {
+        if (!storedCode) {
             return res.status(400).json({ error: 'Invalid or expired OTP' });
         }
 
         if (new Date() > new Date(storedCode.expires_at)) {
-            await supabase.from('verification_codes').delete().eq('email', email);
+            await query('DELETE FROM verification_codes WHERE email = $1', [email]);
             return res.status(400).json({ error: 'OTP has expired' });
         }
 
@@ -27,38 +27,32 @@ export default cors(async function handler(req, res) {
             return res.status(400).json({ error: 'Invalid OTP' });
         }
 
-        const { data: userData } = await supabase
-            .from('pending_users')
-            .select('*')
-            .eq('email', email)
-            .single();
+        const { rows: pendingRows } = await query(
+            'SELECT * FROM pending_users WHERE email = $1',
+            [email]
+        );
+        const userData = pendingRows[0];
 
         if (!userData) {
             return res.status(400).json({ error: 'User data not found' });
         }
 
         // Create user in database
-        const { data: newUser, error: insertError } = await supabase
-            .from('users')
-            .insert({
-                email: userData.email,
-                password: userData.password,
-                full_name: userData.full_name,
-                roll_number: userData.roll_number,
-                semester: userData.semester,
-                branch: userData.branch,
-                verified: true
-            })
-            .select()
-            .single();
+        const { rows: newUserRows } = await query(
+            `INSERT INTO users (email, password, full_name, roll_number, semester, branch, verified, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, true, NOW())
+             RETURNING *`,
+            [userData.email, userData.password, userData.full_name, userData.roll_number, userData.semester, userData.branch]
+        );
+        const newUser = newUserRows[0];
 
-        if (insertError) {
+        if (!newUser) {
             return res.status(500).json({ error: 'Failed to create user' });
         }
 
         // Clean up temporary storage
-        await supabase.from('pending_users').delete().eq('email', email);
-        await supabase.from('verification_codes').delete().eq('email', email);
+        await query('DELETE FROM pending_users WHERE email = $1', [email]);
+        await query('DELETE FROM verification_codes WHERE email = $1', [email]);
 
         res.status(200).json({
             message: 'Email verified successfully! Account created.',
@@ -68,11 +62,15 @@ export default cors(async function handler(req, res) {
                 fullName: newUser.full_name,
                 rollNumber: newUser.roll_number,
                 semester: newUser.semester,
-                branch: newUser.branch
+                branch: newUser.branch,
+                section: newUser.section,
+                onboardingCompleted: newUser.onboarding_completed,
+                isAdmin: newUser.is_admin
             },
         });
 
     } catch (error) {
-        res.status(500).json({ error: 'Verification failed' });
+        console.error('Verification error:', error);
+        res.status(500).json({ error: 'Verification failed', details: error.message });
     }
 });

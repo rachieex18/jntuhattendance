@@ -32,9 +32,10 @@ export const LoginForm = ({ onForgotPassword }: LoginFormProps) => {
             <h2 className="text-3xl font-bold text-primary-light mb-6 text-center">Student Login</h2>
             <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                    <label className="block text-sm font-medium text-text-secondary mb-1">Email</label>
+                    <label className="block text-sm font-medium text-text-secondary mb-1">Roll Number or Email</label>
                     <input
-                        type="email"
+                        type="text"
+                        placeholder="e.g. 23XX1AXXXX or email@domain.com"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         className="w-full px-4 py-2 bg-secondary border border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-light outline-none"

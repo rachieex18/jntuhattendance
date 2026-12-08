@@ -7,18 +7,23 @@ interface User {
     rollNumber: string;
     semester?: number;
     branch?: string;
+    section?: 'IIBMP' | 'IDDMP' | null;
+    onboardingCompleted?: boolean;
+    isAdmin?: boolean;
+    allowFriendsView?: boolean;
 }
 
 interface AuthContextType {
     user: User | null;
     loading: boolean;
-    login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+    login: (emailOrRoll: string, password: string) => Promise<{ success: boolean; error?: string }>;
     signup: (userData: SignupData) => Promise<{ success: boolean; error?: string }>;
     verifyOTP: (email: string, otp: string) => Promise<{ success: boolean; error?: string }>;
     forgotPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
     verifyResetCode: (email: string, code: string) => Promise<{ success: boolean; error?: string; resetToken?: string }>;
     resetPassword: (resetToken: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
     signOut: () => void;
+    setUser: (user: User | null) => void;
 }
 
 interface SignupData {
@@ -47,14 +52,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setLoading(false);
     }, []);
 
-    const login = async (email: string, password: string) => {
+    const login = async (emailOrRoll: string, password: string) => {
         try {
             const response = await fetch(`${API_BASE}/login`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({ email, password }),
+                body: JSON.stringify({ email: emailOrRoll, rollNumber: emailOrRoll, password }),
             });
 
             const data = await response.json();
@@ -199,7 +204,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             forgotPassword,
             verifyResetCode,
             resetPassword,
-            signOut
+            signOut,
+            setUser
         }}>
             {children}
         </AuthContext.Provider>

@@ -1,28 +1,45 @@
-import { Subject, Attendance } from '../types/database.types';
+import { Subject, Attendance, Holiday } from '../types/database.types';
+
+/**
+ * Returns true if the given date string falls within any holiday range.
+ */
+function isHoliday(dateStr: string, holidays: Holiday[]): boolean {
+    if (!holidays || holidays.length === 0) return false;
+    const d = new Date(dateStr);
+    return holidays.some(h => {
+        const start = new Date(h.start_date);
+        const end = new Date(h.end_date);
+        return d >= start && d <= end;
+    });
+}
 
 export const calculateAttendanceStats = (
     subjects: Subject[],
-    attendance: Attendance[]
+    attendance: Attendance[],
+    holidays: Holiday[] = []
 ) => {
     let totalAttended = 0;
     let totalExpected = 0;
 
-    // Group attendance by subject
     const subjectStats = subjects.map(subject => {
-        const subjectAttendance = attendance.filter(a => a.subject_id === subject.id);
+        const subjectAttendance = attendance.filter(a => Number(a.subject_id) === Number(subject.id));
 
-        // Sum hours from regular classes
-        const baseAttended = subjectAttendance.reduce((sum, a) => sum + Number(a.hours_attended), 0);
-        const baseTotal = subjectAttendance.reduce((sum, a) => sum + Number(a.total_hours), 0);
+        const prevAttended = Number(subject.previous_attended || 0);
+        const prevConducted = Number(subject.previous_conducted || 0);
 
-        // Add Midterm bonus (2 periods per midterm)
-        // Check how many midterms were attended
-        const midtermsAttended = subjectAttendance.filter(a => a.is_midterm).length;
+        // Exclude attendance records that fall on a holiday from both attended and conducted hours.
+        // This handles the "keep & flag" conflict resolution case — those records stay in the DB
+        // but are excluded from percentage calculation so the denominator stays honest.
+        const nonHolidayAttendance = subjectAttendance.filter(a => !isHoliday(a.date, holidays));
+
+        const baseAttended = nonHolidayAttendance.reduce((sum, a) => sum + Number(a.hours_attended), 0) + prevAttended;
+        const baseTotal = nonHolidayAttendance.reduce((sum, a) => sum + Number(a.total_hours), 0) + prevConducted;
+
+        // Midterm bonus (2 periods per midterm)
+        const midtermsAttended = nonHolidayAttendance.filter(a => a.is_midterm).length;
         const bonus = midtermsAttended * 2;
 
         const finalAttended = baseAttended + bonus;
-        // Total expected hours shouldn't necessarily increase by the bonus, 
-        // as the bonus is a "gift" of attendance.
         const finalTotal = baseTotal;
 
         totalAttended += finalAttended;
@@ -47,29 +64,31 @@ export const calculateAttendanceStats = (
     };
 };
 
-export const calculateBunkableHours = (attended: number, total: number, threshold: number = 0.75) => {
+export const calculateBunkableHours = (attended: number, total: number, threshold = 0.75) => {
     if (total === 0) return 0;
-    const currentPercentage = attended / total;
-    if (currentPercentage < threshold) return 0;
-    const maxTotalObj = attended / threshold;
-    return Math.floor(maxTotalObj - total);
+    if (attended / total < threshold) return 0;
+    return Math.max(0, Math.floor(attended / threshold - total));
 };
 
-export const getAttendanceTrend = (attendance: Attendance[]) => {
-    // Group by week
-    const weeks: Record<string, { attended: number, total: number }> = {};
+export const calculateNeededHours = (attended: number, total: number, threshold = 0.75) => {
+    if (total === 0) return 0;
+    if (attended / total >= threshold) return 0;
+    return Math.max(0, Math.ceil((threshold * total - attended) / (1 - threshold)));
+};
 
-    attendance.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()).forEach(record => {
-        const date = new Date(record.date);
-        const weekStart = new Date(date.setDate(date.getDate() - date.getDay())).toISOString().split('T')[0];
+export const getAttendanceTrend = (attendance: Attendance[], holidays: Holiday[] = []) => {
+    const weeks: Record<string, { attended: number; total: number }> = {};
 
-        if (!weeks[weekStart]) {
-            weeks[weekStart] = { attended: 0, total: 0 };
-        }
-
-        weeks[weekStart].attended += Number(record.hours_attended);
-        weeks[weekStart].total += Number(record.total_hours);
-    });
+    attendance
+        .filter(a => !isHoliday(a.date, holidays))
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+        .forEach(record => {
+            const date = new Date(record.date);
+            const weekStart = new Date(date.setDate(date.getDate() - date.getDay())).toISOString().split('T')[0];
+            if (!weeks[weekStart]) weeks[weekStart] = { attended: 0, total: 0 };
+            weeks[weekStart].attended += Number(record.hours_attended);
+            weeks[weekStart].total += Number(record.total_hours);
+        });
 
     return Object.entries(weeks).map(([date, data]) => ({
         date,

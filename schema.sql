@@ -1,137 +1,182 @@
--- Users table (extends Supabase auth.users)
-CREATE TABLE profiles (
-  id UUID REFERENCES auth.users PRIMARY KEY,
-  full_name TEXT NOT NULL,
-  roll_number TEXT UNIQUE,
-  semester INTEGER,
-  branch TEXT,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+-- ============================================================
+-- JNTU ATTENDANCE — CANONICAL SCHEMA (v2)
+-- This is the authoritative schema. Run local-pg-schema.sql
+-- first, then migration-v2.sql to bring up a fresh database.
+-- ============================================================
+
+-- Core user table
+CREATE TABLE users (
+    id                   SERIAL PRIMARY KEY,
+    email                TEXT UNIQUE NOT NULL,
+    password             TEXT NOT NULL,
+    full_name            TEXT,
+    roll_number          TEXT UNIQUE,
+    semester             INTEGER,
+    branch               TEXT,
+    section              TEXT CHECK (section IN ('IIBMP', 'IDDMP')),
+    verified             BOOLEAN DEFAULT FALSE,
+    is_admin             BOOLEAN DEFAULT FALSE,
+    onboarding_completed BOOLEAN DEFAULT FALSE,
+    allow_friends_view   BOOLEAN DEFAULT TRUE,
+    created_at           TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Subjects table
+-- OTP + reset codes (shared table, distinguished by RESET: prefix)
+CREATE TABLE verification_codes (
+    email      TEXT PRIMARY KEY,
+    code       TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Pre-verified signup staging
+CREATE TABLE pending_users (
+    email      TEXT PRIMARY KEY,
+    password   TEXT NOT NULL,
+    full_name  TEXT NOT NULL,
+    roll_number TEXT NOT NULL,
+    semester   INTEGER,
+    branch     TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Password reset tokens
+CREATE TABLE reset_tokens (
+    token      TEXT PRIMARY KEY,
+    email      TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    verified   BOOLEAN DEFAULT FALSE
+);
+
+-- Semesters
+CREATE TABLE semesters (
+    id         SERIAL PRIMARY KEY,
+    name       TEXT NOT NULL,
+    start_date DATE NOT NULL,
+    end_date   DATE NOT NULL,
+    is_active  BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_semester_dates CHECK (end_date > start_date)
+);
+CREATE UNIQUE INDEX idx_one_active_semester ON semesters (is_active) WHERE is_active = TRUE;
+
+-- Global + per-user subjects (user_id IS NULL = global template for a section)
 CREATE TABLE subjects (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id UUID REFERENCES auth.users NOT NULL,
-    subject_name TEXT NOT NULL,
-    credits INTEGER DEFAULT 3,
-    hours_per_week INTEGER DEFAULT 4,
-    subject_type TEXT CHECK (subject_type IN ('theory', 'lab')),
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    id             SERIAL PRIMARY KEY,
+    user_id        INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    subject_name   TEXT NOT NULL,
+    credits        DECIMAL DEFAULT 3,
+    hours_per_week DECIMAL DEFAULT 4,
+    subject_type   TEXT CHECK (subject_type IN ('theory', 'lab')),
+    section        TEXT CHECK (section IN ('IIBMP', 'IDDMP')),
+    created_at     TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE(user_id, subject_name)
 );
 
--- Attendance records (hour-based)
+-- Timetable entries (one row per period per day, linked to a semester)
+CREATE TABLE timetable_entries (
+    id           SERIAL PRIMARY KEY,
+    section      TEXT CHECK (section IN ('IIBMP', 'IDDMP')) NOT NULL,
+    subject_name TEXT NOT NULL,
+    day          TEXT NOT NULL CHECK (day IN ('MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY')),
+    start_time   TEXT NOT NULL,
+    end_time     TEXT NOT NULL,
+    duration     DECIMAL NOT NULL,
+    is_lab       BOOLEAN DEFAULT FALSE,
+    room         TEXT,
+    faculty      TEXT,
+    semester_id  INTEGER NOT NULL REFERENCES semesters(id) ON DELETE RESTRICT,
+    created_at   TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- One-day overrides (cancellation or swap)
+CREATE TABLE timetable_overrides (
+    id                   SERIAL PRIMARY KEY,
+    timetable_entry_id   INTEGER REFERENCES timetable_entries(id) ON DELETE CASCADE,
+    override_date        DATE NOT NULL,
+    override_type        TEXT NOT NULL CHECK (override_type IN ('cancelled', 'swapped')),
+    replacement_subject  TEXT,
+    replacement_faculty  TEXT,
+    replacement_room     TEXT,
+    reason               TEXT,
+    created_by           INTEGER REFERENCES users(id),
+    created_at           TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(timetable_entry_id, override_date)
+);
+
+-- Holidays (linked to a semester)
+CREATE TABLE holidays (
+    id          SERIAL PRIMARY KEY,
+    title       TEXT NOT NULL,
+    reason      TEXT,
+    start_date  DATE NOT NULL,
+    end_date    DATE NOT NULL,
+    semester_id INTEGER REFERENCES semesters(id) ON DELETE CASCADE,
+    created_by  INTEGER REFERENCES users(id),
+    created_at  TIMESTAMPTZ DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_holiday_dates CHECK (end_date >= start_date)
+);
+
+-- Attendance records
 CREATE TABLE attendance (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  subject_id UUID REFERENCES subjects(id) ON DELETE CASCADE,
-  user_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
-  date DATE NOT NULL,
-  hours_attended DECIMAL NOT NULL,
-  total_hours DECIMAL NOT NULL,
-  is_midterm BOOLEAN DEFAULT FALSE,
-  notes TEXT,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  UNIQUE(subject_id, user_id, date)
+    id                 SERIAL PRIMARY KEY,
+    subject_id         INTEGER REFERENCES subjects(id) ON DELETE CASCADE,
+    user_id            INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    timetable_entry_id INTEGER REFERENCES timetable_entries(id) ON DELETE SET NULL,
+    date               DATE NOT NULL,
+    hours_attended     DECIMAL NOT NULL,
+    total_hours        DECIMAL NOT NULL,
+    is_midterm         BOOLEAN DEFAULT FALSE,
+    notes              TEXT,
+    created_at         TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(subject_id, user_id, date)
 );
 
--- Timetable storage
-CREATE TABLE timetables (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
-  image_url TEXT,
-  parsed_data JSONB,
-  semester INTEGER,
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+-- Previous-semester attendance carry-forward
+CREATE TABLE previous_attendance (
+    id           SERIAL PRIMARY KEY,
+    user_id      INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    subject_name TEXT NOT NULL,
+    conducted    INTEGER DEFAULT 0,
+    attended     INTEGER DEFAULT 0,
+    created_at   TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(user_id, subject_name)
 );
 
--- Friends system
+-- Friend connections
 CREATE TABLE friendships (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
-  friend_id UUID REFERENCES profiles(id) ON DELETE CASCADE,
-  status TEXT CHECK (status IN ('pending', 'accepted', 'rejected')) DEFAULT 'pending',
-  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  UNIQUE(user_id, friend_id)
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    friend_id  INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    status     TEXT CHECK (status IN ('pending', 'accepted', 'rejected', 'blocked')) DEFAULT 'pending',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(user_id, friend_id)
 );
 
--- Privacy settings
-CREATE TABLE privacy_settings (
-  user_id UUID PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
-  show_attendance_to_friends BOOLEAN DEFAULT TRUE,
-  show_subject_details BOOLEAN DEFAULT FALSE,
-  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+-- Admin audit log
+CREATE TABLE admin_audit_log (
+    id          SERIAL PRIMARY KEY,
+    admin_id    INTEGER REFERENCES users(id),
+    action      TEXT NOT NULL,
+    target_id   INTEGER,
+    target_type TEXT,
+    details     JSONB DEFAULT '{}',
+    created_at  TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Create indexes for performance
-CREATE INDEX idx_attendance_user ON attendance(user_id);
-CREATE INDEX idx_subjects_user ON subjects(user_id);
-CREATE INDEX idx_friendships_user ON friendships(user_id);
-
--- RLS Policies
-ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE subjects ENABLE ROW LEVEL SECURITY;
-ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
-ALTER TABLE timetables ENABLE ROW LEVEL SECURITY;
-ALTER TABLE friendships ENABLE ROW LEVEL SECURITY;
-ALTER TABLE privacy_settings ENABLE ROW LEVEL SECURITY;
-
--- Profiles: Users can view and edit their own profile
-CREATE POLICY "Users can view own profile" ON profiles FOR SELECT USING (auth.uid() = id);
-CREATE POLICY "Users can insert own profile" ON profiles FOR INSERT WITH CHECK (auth.uid() = id);
-CREATE POLICY "Users can update own profile" ON profiles FOR UPDATE USING (auth.uid() = id);
-
--- Subjects: Users can manage their own subjects
-CREATE POLICY "Users can manage own subjects" ON subjects FOR ALL USING (auth.uid() = user_id);
-
--- Attendance: Users can manage their own attendance
-CREATE POLICY "Users can manage own attendance" ON attendance FOR ALL USING (auth.uid() = user_id);
-
--- Timetables: Users can manage their own timetables
-CREATE POLICY "Users can manage own timetables" ON timetables FOR ALL USING (auth.uid() = user_id);
-
--- Friendships: Users can view their own friendships or search for others
-CREATE POLICY "Users can view own friendships" ON friendships FOR SELECT USING (auth.uid() = user_id OR auth.uid() = friend_id);
-CREATE POLICY "Users can manage own friendships" ON friendships FOR ALL USING (auth.uid() = user_id);
-
--- Privacy: Users can manage their own privacy settings
-CREATE POLICY "Users can manage own privacy" ON privacy_settings FOR ALL USING (auth.uid() = user_id);
-CREATE POLICY "Friends can view each other's privacy settings" ON privacy_settings FOR SELECT USING (
-  EXISTS (
-    SELECT 1 FROM friendships 
-    WHERE status = 'accepted' AND (
-      (user_id = privacy_settings.user_id AND friend_id = auth.uid()) OR 
-      (friend_id = privacy_settings.user_id AND user_id = auth.uid())
-    )
-  )
-);
-
--- Attendance: Friends can view aggregate attendance if privacy allowed
-CREATE POLICY "Friends can view attendance" ON attendance FOR SELECT USING (
-  auth.uid() = user_id OR 
-  EXISTS (
-    SELECT 1 FROM friendships f
-    JOIN privacy_settings p ON p.user_id = attendance.user_id
-    WHERE f.status = 'accepted' 
-    AND p.show_attendance_to_friends = TRUE
-    AND (
-      (f.user_id = attendance.user_id AND f.friend_id = auth.uid()) OR 
-      (f.friend_id = attendance.user_id AND f.user_id = auth.uid())
-    )
-  )
-);
-
--- Subjects: Friends can view subjects if privacy allowed
-CREATE POLICY "Friends can view subjects" ON subjects FOR SELECT USING (
-  auth.uid() = user_id OR 
-  EXISTS (
-    SELECT 1 FROM friendships f
-    JOIN privacy_settings p ON p.user_id = subjects.user_id
-    WHERE f.status = 'accepted' 
-    AND p.show_subject_details = TRUE
-    AND (
-      (f.user_id = subjects.user_id AND f.friend_id = auth.uid()) OR 
-      (f.friend_id = subjects.user_id AND f.user_id = auth.uid())
-    )
-  )
-);
+-- Indexes
+CREATE INDEX idx_users_email           ON users(email);
+CREATE INDEX idx_users_roll_number     ON users(roll_number);
+CREATE INDEX idx_subjects_user_id      ON subjects(user_id);
+CREATE INDEX idx_attendance_user_id    ON attendance(user_id);
+CREATE INDEX idx_attendance_subject_id ON attendance(subject_id);
+CREATE INDEX idx_attendance_date       ON attendance(date);
+CREATE INDEX idx_friendships_user_id   ON friendships(user_id);
+CREATE INDEX idx_friendships_friend_id ON friendships(friend_id);
+CREATE INDEX idx_holidays_dates        ON holidays(start_date, end_date);
+CREATE INDEX idx_holidays_semester     ON holidays(semester_id);
+CREATE INDEX idx_overrides_date        ON timetable_overrides(override_date);
+CREATE INDEX idx_audit_log_created     ON admin_audit_log(created_at DESC);

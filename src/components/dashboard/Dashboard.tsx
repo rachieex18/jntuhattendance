@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAttendance } from '../../hooks/useAttendance';
+import { calculateBunkableHours, calculateNeededHours } from '../../lib/calculations';
 import { ManualSubjectEntry } from '../timetable/ManualSubjectEntry';
 import { SubjectManager } from '../timetable/SubjectManager';
 import { AttendanceEntry } from '../attendance/AttendanceEntry';
@@ -7,6 +8,9 @@ import { FriendsManager } from '../friends/FriendsManager';
 import { BarChart3, Calendar, Plus, ShieldCheck, ShieldAlert, AlertTriangle, CheckSquare, Users, Loader2, TrendingUp, Settings as SettingsIcon, BookOpen } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Settings } from '../settings/Settings';
+import { TimetableView } from '../timetable/TimetableView';
+import { AdminDashboard } from '../admin/AdminDashboard';
+import { useAuth } from '../../hooks/useAuth';
 
 interface StatCardProps {
     label: string;
@@ -16,8 +20,9 @@ interface StatCardProps {
 }
 
 export const Dashboard = () => {
+    const { user } = useAuth();
     const { stats, loading, subjects, trendData } = useAttendance();
-    const [view, setView] = useState<'dashboard' | 'manual' | 'attendance' | 'friends' | 'settings' | 'manage-subjects'>('dashboard');
+    const [view, setView] = useState<'dashboard' | 'manual' | 'attendance' | 'friends' | 'settings' | 'manage-subjects' | 'timetable' | 'admin'>('dashboard');
 
     const StatCard = ({ label, value, subtext, type }: StatCardProps) => {
         let color = 'text-primary-light';
@@ -101,6 +106,22 @@ export const Dashboard = () => {
                         <SettingsIcon className="w-4 h-4" />
                         Settings
                     </button>
+                    <button
+                        onClick={() => setView('timetable')}
+                        className={`px-4 py-2 border border-gray-700 rounded-lg flex items-center gap-2 transition-colors ${view === 'timetable' ? 'bg-primary text-white' : 'bg-secondary hover:bg-gray-800 text-text-primary'}`}
+                    >
+                        <Calendar className="w-4 h-4" />
+                        Timetable
+                    </button>
+                    {user?.isAdmin && (
+                        <button
+                            onClick={() => setView('admin')}
+                            className={`px-4 py-2 border border-purple-800/40 rounded-lg flex items-center gap-2 transition-colors ${view === 'admin' ? 'bg-purple-900 text-white' : 'bg-secondary hover:bg-purple-950/20 text-purple-300'}`}
+                        >
+                            <ShieldAlert className="w-4 h-4" />
+                            Admin Panel
+                        </button>
+                    )}
 
                     {/* Management Buttons */}
                     <div className="w-px h-8 bg-gray-700 mx-1 hidden md:block"></div>
@@ -133,6 +154,10 @@ export const Dashboard = () => {
                 <ManualSubjectEntry />
             ) : view === 'attendance' ? (
                 <AttendanceEntry />
+            ) : view === 'timetable' ? (
+                <TimetableView />
+            ) : view === 'admin' ? (
+                <AdminDashboard />
             ) : (
                 <div className="space-y-8">
                     {/* Stats Grid */}
@@ -149,12 +174,21 @@ export const Dashboard = () => {
                             subtext="Total hours recorded"
                             type="neutral"
                         />
-                        <StatCard
-                            label="Bunkable Hours"
-                            value={`${bunkableHours} hrs`}
-                            subtext="To maintain 75%"
-                            type={bunkableHours > 0 ? "success" : "danger"}
-                        />
+                        {bunkableHours > 0 ? (
+                            <StatCard
+                                label="Bunkable Hours"
+                                value={`${bunkableHours} hrs`}
+                                subtext="To maintain 75%"
+                                type="success"
+                            />
+                        ) : (
+                            <StatCard
+                                label="Hours to Attend"
+                                value={`${stats?.neededHours ?? 0} hrs`}
+                                subtext="Consecutive hours to reach 75%"
+                                type="danger"
+                            />
+                        )}
                         <StatCard
                             label="Total Classes"
                             value={`${stats?.totalExpected ?? 0} hrs`}
@@ -274,9 +308,25 @@ export const Dashboard = () => {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-800">
-                                        {stats?.subjectStats.map((sub: { subject_name: string, subject_type: string, attended: number, total: number, percentage: number }, i: number) => (
-                                            <tr key={i} className="hover:bg-secondary/50 transition-colors">
-                                                <td className="p-4 pl-6 font-medium text-text-primary">{sub.subject_name}</td>
+                                        {stats?.subjectStats.map((sub: any, i: number) => {
+                                            const subBunk = calculateBunkableHours(sub.attended, sub.total);
+                                            const subNeed = calculateNeededHours(sub.attended, sub.total);
+                                            return (
+                                                <tr key={i} className="hover:bg-secondary/50 transition-colors">
+                                                    <td className="p-4 pl-6">
+                                                        <span className="font-medium text-text-primary block">{sub.subject_name}</span>
+                                                        <span className="text-xs mt-1 block">
+                                                            {sub.total === 0 ? (
+                                                                <span className="text-gray-500">No classes conducted yet</span>
+                                                            ) : subBunk > 0 ? (
+                                                                <span className="text-success font-medium">You can bunk {subBunk} hrs</span>
+                                                            ) : subNeed > 0 ? (
+                                                                <span className="text-danger font-medium">Need to attend {subNeed} hrs</span>
+                                                            ) : (
+                                                                <span className="text-success font-medium">At exact 75% boundary</span>
+                                                            )}
+                                                        </span>
+                                                    </td>
                                                 <td className="p-4 text-text-secondary uppercase text-xs">{sub.subject_type}</td>
                                                 <td className="p-4 text-text-secondary">{sub.attended} / {sub.total} hrs</td>
                                                 <td className="p-4 font-bold text-text-primary">{sub.percentage.toFixed(1)}%</td>
@@ -289,7 +339,8 @@ export const Dashboard = () => {
                                                     </span>
                                                 </td>
                                             </tr>
-                                        ))}
+                                            );
+                                        })}
                                     </tbody>
                                 </table>
                             </div>

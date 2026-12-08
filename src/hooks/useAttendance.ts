@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from './useAuth';
-import { Subject, Attendance } from '../types/database.types';
-import { calculateAttendanceStats, calculateBunkableHours, getAttendanceTrend } from '../lib/calculations';
+import { Subject, Attendance, Holiday } from '../types/database.types';
+import { calculateAttendanceStats, calculateBunkableHours, calculateNeededHours, getAttendanceTrend } from '../lib/calculations';
 import { toast } from 'sonner';
 
 interface AttendanceStats {
@@ -10,13 +10,19 @@ interface AttendanceStats {
     aggregatePercentage: number;
     status: 'safe' | 'condonation' | 'detained';
     subjectStats: Array<{
+        id: string;
         subject_name: string;
         subject_type: string;
+        credits: number;
+        hours_per_week: number;
         attended: number;
         total: number;
         percentage: number;
+        previous_conducted?: number;
+        previous_attended?: number;
     }>;
     bunkableHours: number;
+    neededHours: number;
 }
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -25,6 +31,7 @@ export const useAttendance = () => {
     const { user } = useAuth();
     const [subjects, setSubjects] = useState<Subject[]>([]);
     const [attendance, setAttendance] = useState<Attendance[]>([]);
+    const [holidays, setHolidays] = useState<Holiday[]>([]);
     const [stats, setStats] = useState<AttendanceStats | null>(null);
     const [trendData, setTrendData] = useState<Array<{ date: string, percentage: number }>>([]);
     const [loading, setLoading] = useState(true);
@@ -40,7 +47,7 @@ export const useAttendance = () => {
 
         if (isInitial) setLoading(true);
         try {
-            // Fetch subjects - Use query parameter for Vercel compatibility
+            // Fetch subjects
             const subjectsResponse = await fetch(`${API_BASE}/subjects?userId=${user.id}`);
             if (!subjectsResponse.ok) {
                 console.error('Subjects fetch failed:', subjectsResponse.status);
@@ -49,7 +56,7 @@ export const useAttendance = () => {
             }
             const subjectsData = await subjectsResponse.json();
 
-            // Fetch attendance - Use query parameter for Vercel compatibility
+            // Fetch attendance
             const attendanceResponse = await fetch(`${API_BASE}/attendance?userId=${user.id}`);
             if (!attendanceResponse.ok) {
                 console.error('Attendance fetch failed:', attendanceResponse.status);
@@ -58,20 +65,34 @@ export const useAttendance = () => {
             }
             const attendanceData = await attendanceResponse.json();
 
-            // Ensure we have arrays before processing
+            // Fetch holidays for the active semester (used to exclude from percentage calculation)
+            let fetchedHolidays: Holiday[] = [];
+            try {
+                const holidaysResponse = await fetch(`${API_BASE}/holidays?userId=${user.id}`);
+                if (holidaysResponse.ok) {
+                    const h = await holidaysResponse.json();
+                    fetchedHolidays = Array.isArray(h) ? h : [];
+                }
+            } catch {
+                // Holidays fetch failing is non-fatal
+            }
+
             const fetchedSubjects = Array.isArray(subjectsData) ? subjectsData : [];
             const fetchedAttendance = Array.isArray(attendanceData) ? attendanceData : [];
 
             setSubjects(fetchedSubjects);
             setAttendance(fetchedAttendance);
+            setHolidays(fetchedHolidays);
 
-            const calculatedStats = calculateAttendanceStats(fetchedSubjects, fetchedAttendance);
+            const calculatedStats = calculateAttendanceStats(fetchedSubjects, fetchedAttendance, fetchedHolidays);
             const bunkable = calculateBunkableHours(calculatedStats.totalAttended, calculatedStats.totalExpected);
-            const trend = getAttendanceTrend(fetchedAttendance);
+            const needed = calculateNeededHours(calculatedStats.totalAttended, calculatedStats.totalExpected);
+            const trend = getAttendanceTrend(fetchedAttendance, fetchedHolidays);
 
             setStats({
                 ...calculatedStats,
-                bunkableHours: bunkable
+                bunkableHours: bunkable,
+                neededHours: needed
             } as AttendanceStats);
             setTrendData(trend);
         } catch (error) {
@@ -180,6 +201,7 @@ export const useAttendance = () => {
     return {
         subjects,
         attendance,
+        holidays,
         stats,
         trendData,
         loading,
