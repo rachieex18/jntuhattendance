@@ -1,4 +1,4 @@
-import { query, cors, auditLog } from './_lib.js';
+import { query, cors, auditLog } from '../api/_lib.js';
 
 // Helper: returns all dates in [start, end] as 'YYYY-MM-DD' strings
 function dateRange(start, end) {

@@ -1,4 +1,4 @@
-import { query, cors, auditLog } from './_lib.js';
+import { query, cors, auditLog } from '../api/_lib.js';
 
 export default cors(async function handler(req, res) {
     try {

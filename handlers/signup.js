@@ -1,4 +1,4 @@
-import { query, generateOTP, sendOTPEmail, cors } from './_lib.js';
+import { query, generateOTP, sendOTPEmail, cors } from '../api/_lib.js';
 import bcrypt from 'bcryptjs';
 
 export default cors(async function handler(req, res) {

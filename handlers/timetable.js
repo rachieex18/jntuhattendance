@@ -1,4 +1,4 @@
-import { query, cors, auditLog } from './_lib.js';
+import { query, cors, auditLog } from '../api/_lib.js';
 
 const DAY_ORDER = `CASE day
   WHEN 'MONDAY'    THEN 1

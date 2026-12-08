@@ -35,3 +35,4 @@ Thumbs.db
 debug_db.js
 database-dashboard.cjs
 view-database.sh
+.env*

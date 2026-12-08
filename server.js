@@ -5,19 +5,19 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 // Import our serverless handlers
-import loginHandler from './api/login.js';
-import signupHandler from './api/signup.js';
-import verifyOtpHandler from './api/verify-otp.js';
-import subjectsHandler from './api/subjects.js';
-import attendanceHandler from './api/attendance.js';
-import forgotPasswordHandler from './api/forgot-password.js';
-import verifyResetCodeHandler from './api/verify-reset-code.js';
-import resetPasswordHandler from './api/reset-password.js';
-import friendsHandler from './api/friends.js';
-import onboardingHandler from './api/onboarding.js';
-import timetableHandler from './api/timetable.js';
-import semestersHandler from './api/semesters.js';
-import holidaysHandler from './api/holidays.js';
+import loginHandler from './handlers/login.js';
+import signupHandler from './handlers/signup.js';
+import verifyOtpHandler from './handlers/verify-otp.js';
+import subjectsHandler from './handlers/subjects.js';
+import attendanceHandler from './handlers/attendance.js';
+import forgotPasswordHandler from './handlers/forgot-password.js';
+import verifyResetCodeHandler from './handlers/verify-reset-code.js';
+import resetPasswordHandler from './handlers/reset-password.js';
+import friendsHandler from './handlers/friends.js';
+import onboardingHandler from './handlers/onboarding.js';
+import timetableHandler from './handlers/timetable.js';
+import semestersHandler from './handlers/semesters.js';
+import holidaysHandler from './handlers/holidays.js';
 
 const app = express();
 app.use(express.json());
