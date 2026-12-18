@@ -31,8 +31,15 @@ export type Attendance = {
     total_hours: number;
     is_midterm: boolean;
     notes: string | null;
+    timetable_entry_id?: number | null;
     created_at: string;
+    status?: 'present' | 'absent' | 'no_class' | 'substitute';
+    substitute_subject_id?: string | null;
+    substitute_subject_name?: string | null;
+    subject_name?: string | null;
 };
+
+export type AttendanceStatus = Attendance['status'];
 
 export type Timetable = {
     id: string;

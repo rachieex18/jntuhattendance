@@ -4,8 +4,9 @@ import { calculateBunkableHours, calculateNeededHours } from '../../lib/calculat
 import { ManualSubjectEntry } from '../timetable/ManualSubjectEntry';
 import { SubjectManager } from '../timetable/SubjectManager';
 import { AttendanceEntry } from '../attendance/AttendanceEntry';
+import { AttendanceHistory } from '../attendance/AttendanceHistory';
 import { FriendsManager } from '../friends/FriendsManager';
-import { BarChart3, Calendar, Plus, ShieldCheck, ShieldAlert, AlertTriangle, CheckSquare, Users, Loader2, TrendingUp, Settings as SettingsIcon, BookOpen } from 'lucide-react';
+import { BarChart3, Calendar, Plus, ShieldCheck, ShieldAlert, AlertTriangle, CheckSquare, Users, Loader2, TrendingUp, Settings as SettingsIcon, BookOpen, History as HistoryIcon } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Settings } from '../settings/Settings';
 import { TimetableView } from '../timetable/TimetableView';
@@ -22,7 +23,7 @@ interface StatCardProps {
 export const Dashboard = () => {
     const { user } = useAuth();
     const { stats, loading, subjects, trendData } = useAttendance();
-    const [view, setView] = useState<'dashboard' | 'manual' | 'attendance' | 'friends' | 'settings' | 'manage-subjects' | 'timetable' | 'admin'>('dashboard');
+    const [view, setView] = useState<'dashboard' | 'manual' | 'attendance' | 'history' | 'friends' | 'settings' | 'manage-subjects' | 'timetable' | 'admin'>('dashboard');
 
     const StatCard = ({ label, value, subtext, type }: StatCardProps) => {
         let color = 'text-primary-light';
@@ -100,6 +101,13 @@ export const Dashboard = () => {
                         Mark Attendance
                     </button>
                     <button
+                        onClick={() => setView('history')}
+                        className={`px-4 py-2 border border-gray-700 rounded-lg flex items-center gap-2 transition-colors ${view === 'history' ? 'bg-primary text-white' : 'bg-secondary hover:bg-gray-800 text-text-primary'}`}
+                    >
+                        <HistoryIcon className="w-4 h-4" />
+                        History
+                    </button>
+                    <button
                         onClick={() => setView('settings')}
                         className={`px-4 py-2 border border-gray-700 rounded-lg flex items-center gap-2 transition-colors ${view === 'settings' ? 'bg-primary text-white' : 'bg-secondary hover:bg-gray-800 text-text-primary'}`}
                     >
@@ -154,6 +162,8 @@ export const Dashboard = () => {
                 <ManualSubjectEntry />
             ) : view === 'attendance' ? (
                 <AttendanceEntry />
+            ) : view === 'history' ? (
+                <AttendanceHistory />
             ) : view === 'timetable' ? (
                 <TimetableView />
             ) : view === 'admin' ? (

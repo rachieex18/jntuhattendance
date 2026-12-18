@@ -1,4 +1,4 @@
-import { Subject, Attendance, Holiday } from '../types/database.types';
+import { Subject, Attendance, Holiday, AttendanceStatus } from '../types/database.types';
 
 /**
  * Returns true if the given date string falls within any holiday range.
@@ -30,7 +30,11 @@ export const calculateAttendanceStats = (
         // Exclude attendance records that fall on a holiday from both attended and conducted hours.
         // This handles the "keep & flag" conflict resolution case — those records stay in the DB
         // but are excluded from percentage calculation so the denominator stays honest.
-        const nonHolidayAttendance = subjectAttendance.filter(a => !isHoliday(a.date, holidays));
+        // status='no_class' records carry 0/0 hours and are excluded as well: the class was never
+        // conducted, so it must not count toward the conducted-hours denominator.
+        const nonHolidayAttendance = subjectAttendance.filter(a =>
+            !isHoliday(a.date, holidays) && a.status !== 'no_class'
+        );
 
         const baseAttended = nonHolidayAttendance.reduce((sum, a) => sum + Number(a.hours_attended), 0) + prevAttended;
         const baseTotal = nonHolidayAttendance.reduce((sum, a) => sum + Number(a.total_hours), 0) + prevConducted;
@@ -80,7 +84,7 @@ export const getAttendanceTrend = (attendance: Attendance[], holidays: Holiday[]
     const weeks: Record<string, { attended: number; total: number }> = {};
 
     attendance
-        .filter(a => !isHoliday(a.date, holidays))
+        .filter(a => !isHoliday(a.date, holidays) && a.status !== 'no_class')
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
         .forEach(record => {
             const date = new Date(record.date);

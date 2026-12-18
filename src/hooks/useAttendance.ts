@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from './useAuth';
-import { Subject, Attendance, Holiday } from '../types/database.types';
+import { Subject, Attendance, Holiday, AttendanceStatus } from '../types/database.types';
 import { calculateAttendanceStats, calculateBunkableHours, calculateNeededHours, getAttendanceTrend } from '../lib/calculations';
 import { toast } from 'sonner';
 
@@ -150,7 +150,17 @@ export const useAttendance = () => {
         };
     };
 
-    const addAttendance = async (attendanceData: { subjectId: number; date: string; hoursAttended: number; totalHours: number; isMidterm: boolean; notes?: string }) => {
+    const addAttendance = async (attendanceData: {
+        subjectId: number | string;
+        date: string;
+        status?: AttendanceStatus;
+        hoursAttended?: number;
+        totalHours?: number;
+        substituteSubjectId?: number | string | null;
+        timetableEntryId?: number | null;
+        isMidterm?: boolean;
+        notes?: string;
+    }) => {
         if (!user) return { success: false, error: 'User not authenticated' };
 
         try {
@@ -166,11 +176,43 @@ export const useAttendance = () => {
             });
 
             if (response.ok) {
-                await fetchData(); // Refresh data
                 return { success: true };
             } else {
-                const error = await response.json();
-                return { success: false, error: error.error };
+                const error = await response.json().catch(() => ({ error: 'Request failed' }));
+                return { success: false, error: error.error || `Request failed (${response.status})` };
+            }
+        } catch (error) {
+            return { success: false, error: 'Network error' };
+        }
+    };
+
+    // PATCH — correct an existing attendance record (status, hours, notes, subject).
+    const updateAttendance = async (payload: {
+        id: number | string;
+        status?: AttendanceStatus;
+        subjectId?: number | string;
+        substituteSubjectId?: number | string | null;
+        hoursAttended?: number;
+        totalHours?: number;
+        notes?: string | null;
+        timetableEntryId?: number | null;
+        isMidterm?: boolean;
+    }) => {
+        if (!user) return { success: false, error: 'User not authenticated' };
+
+        try {
+            const response = await fetch(`${API_BASE}/attendance`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId: user.id, ...payload }),
+            });
+
+            if (response.ok) {
+                await fetchData();
+                return { success: true };
+            } else {
+                const error = await response.json().catch(() => ({ error: 'Request failed' }));
+                return { success: false, error: error.error || `Request failed (${response.status})` };
             }
         } catch (error) {
             return { success: false, error: 'Network error' };
@@ -209,6 +251,7 @@ export const useAttendance = () => {
         addSubject,
         batchAddSubjects,
         addAttendance,
+        updateAttendance,
         deleteSubject,
     };
 };

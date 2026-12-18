@@ -34,12 +34,18 @@ const ROUTES = {
     'onboarding':       onboardingHandler,
 };
 
-export default cors(async function handler(req, res) {
+function getRoute(req) {
     // Extract the route name: /api/<route>[/anything-else]
     const url = req.url || '';
     const match = url.match(/^\/api\/([^/?]+)/);
-    const route = match ? match[1] : null;
+    return match ? match[1] : null;
+}
 
+export default cors(async function handler(req, res) {
+    // PATCH (and other body-bearing methods) may arrive before the body is
+    // parsed, depending on the platform. The route table itself is
+    // method-agnostic — each handler dispatches on req.method.
+    const route = getRoute(req);
     const handler = ROUTES[route];
     if (!handler) {
         return res.status(404).json({ error: `Unknown API route: /api/${route}` });

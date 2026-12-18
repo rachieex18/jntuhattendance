@@ -49,6 +49,7 @@ app.post('/api/subjects', vercelToExpress(subjectsHandler));
 app.delete('/api/subjects', vercelToExpress(subjectsHandler));
 app.get('/api/attendance', vercelToExpress(attendanceHandler));
 app.post('/api/attendance', vercelToExpress(attendanceHandler));
+app.patch('/api/attendance', vercelToExpress(attendanceHandler));
 app.delete('/api/attendance', vercelToExpress(attendanceHandler));
 app.get('/api/friends', vercelToExpress(friendsHandler));
 app.post('/api/friends', vercelToExpress(friendsHandler));

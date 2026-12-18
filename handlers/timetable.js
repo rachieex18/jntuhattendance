@@ -44,6 +44,28 @@ export default cors(async function handler(req, res) {
                 semesterId = semRows[0].id;
             }
 
+            // ── Version-only endpoint (used for client-side timetable caching) ──
+            // Returns a cheap fingerprint: entry count + last entry update +
+            // override count + last override update. Clients refetch only when it changes.
+            if (req.query.versionOnly || req.query.cacheVersion) {
+                const { rows: versionRows } = await query(
+                    `SELECT
+                        (SELECT COUNT(*) FROM timetable_entries WHERE section = $1 AND semester_id = $2) AS entry_count,
+                        (SELECT COALESCE(MAX(created_at)::text, 'none') FROM timetable_entries WHERE section = $1 AND semester_id = $2) AS entry_updated,
+                        (SELECT COUNT(*) FROM timetable_overrides o
+                           JOIN timetable_entries e ON e.id = o.timetable_entry_id
+                          WHERE e.section = $1 AND e.semester_id = $2) AS override_count,
+                        (SELECT COALESCE(MAX(o.created_at)::text, 'none') FROM timetable_overrides o
+                           JOIN timetable_entries e ON e.id = o.timetable_entry_id
+                          WHERE e.section = $1 AND e.semester_id = $2) AS override_updated`,
+                    [targetSection, semesterId]
+                );
+                const v = versionRows[0];
+                return res.status(200).json({
+                    version: `${v.entry_count}:${v.entry_updated}:${v.override_count}:${v.override_updated}`
+                });
+            }
+
             const { rows: timetable } = await query(
                 `SELECT * FROM timetable_entries
                  WHERE section = $1 AND semester_id = $2
