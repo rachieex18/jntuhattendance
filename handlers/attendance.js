@@ -180,7 +180,11 @@ export default cors(async function handler(req, res) {
                 ? (substituteSubjectId ?? prev.substitute_subject_id ?? subjectId)
                 : substituteSubjectId ?? null;
             const effStatus = status ?? prev.status;
-            const effHours = hoursAttended ?? prev.hours_attended;
+            // When correcting from absent/no_class → present, use total_hours as the
+            // attended-hours basis (the class duration), not the stored hours_attended=0.
+            const statusChanged = status && status !== prev.status;
+            const needsHoursReset = statusChanged && ['present', 'substitute'].includes(status) && ['absent', 'no_class'].includes(prev.status);
+            const effHours = hoursAttended ?? (needsHoursReset ? prev.total_hours : prev.hours_attended);
             const effTotal = totalHours ?? prev.total_hours;
 
             // If changing the subject, the unique key (subject_id,user_id,date) must stay valid.
